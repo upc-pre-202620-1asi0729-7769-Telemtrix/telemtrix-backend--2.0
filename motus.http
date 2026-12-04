@@ -1,0 +1,586 @@
+### =====================================================================
+### Motus Fleet Platform - REST Client examples (VS Code "REST Client")
+### Run the requests from top to bottom: later requests reuse tokens and ids
+### captured from earlier named requests ({{name.response.body.$.field}}).
+### Seed users: conductor@motus.com (DRIVER) / jefe@motus.com (FLEET_MANAGER), password 123456
+### =====================================================================
+
+@baseUrl = http://localhost:8080/api/v1
+@contentType = application/json
+
+### ---------------------------------------------------------------------
+### 1. AUTHENTICATION
+### ---------------------------------------------------------------------
+
+### Sign in as DRIVER (Kevin López)
+# @name loginDriver
+POST {{baseUrl}}/tokens
+Content-Type: {{contentType}}
+
+{
+  "email": "conductor@motus.com",
+  "password": "123456"
+}
+
+###
+@driverToken = {{loginDriver.response.body.$.token}}
+@driverId = {{loginDriver.response.body.$.id}}
+
+### Sign in as FLEET_MANAGER (María Torres)
+# @name loginManager
+POST {{baseUrl}}/tokens
+Content-Type: {{contentType}}
+
+{
+  "email": "jefe@motus.com",
+  "password": "123456"
+}
+
+###
+@managerToken = {{loginManager.response.body.$.token}}
+@managerId = {{loginManager.response.body.$.id}}
+
+### Wrong password -> 401 problem+json (same message as unknown email)
+POST {{baseUrl}}/tokens
+Content-Type: {{contentType}}
+
+{
+  "email": "jefe@motus.com",
+  "password": "wrong-password"
+}
+
+### Same request with Spanish messages
+POST {{baseUrl}}/tokens
+Content-Type: {{contentType}}
+Accept-Language: es
+
+{
+  "email": "jefe@motus.com",
+  "password": "wrong-password"
+}
+
+### ---------------------------------------------------------------------
+### 2. USERS
+### ---------------------------------------------------------------------
+
+### Register a new driver (public)
+POST {{baseUrl}}/users
+Content-Type: {{contentType}}
+
+{
+  "email": "nuevo.conductor@motus.com",
+  "password": "123456",
+  "name": "Luis Prado",
+  "role": "DRIVER",
+  "licenseNumber": "Q87654321"
+}
+
+### Register a new fleet manager (public)
+POST {{baseUrl}}/users
+Content-Type: {{contentType}}
+
+{
+  "email": "nuevo.jefe@motus.com",
+  "password": "123456",
+  "name": "Ana Rojas",
+  "role": "FLEET_MANAGER",
+  "employeeCode": "EMP-002"
+}
+
+### Duplicate email -> 409
+POST {{baseUrl}}/users
+Content-Type: {{contentType}}
+
+{
+  "email": "conductor@motus.com",
+  "password": "123456",
+  "name": "Duplicado",
+  "role": "DRIVER",
+  "licenseNumber": "Q00000000"
+}
+
+### List all users (FLEET_MANAGER only)
+GET {{baseUrl}}/users
+Authorization: Bearer {{managerToken}}
+
+### List all users as DRIVER -> 403
+GET {{baseUrl}}/users
+Authorization: Bearer {{driverToken}}
+
+### Get user by id (manager, any user)
+GET {{baseUrl}}/users/1
+Authorization: Bearer {{managerToken}}
+
+### Get my own user by id (driver, allowed for the user itself)
+GET {{baseUrl}}/users/{{driverId}}
+Authorization: Bearer {{driverToken}}
+
+### Get user by email (manager)
+GET {{baseUrl}}/users/by-email?email=conductor@motus.com
+Authorization: Bearer {{managerToken}}
+
+### ---------------------------------------------------------------------
+### 3. VEHICLES (fleet-management)
+### ---------------------------------------------------------------------
+
+### List all vehicles (both roles)
+GET {{baseUrl}}/vehicles
+Authorization: Bearer {{driverToken}}
+
+### List vehicles by status
+GET {{baseUrl}}/vehicles?status=AVAILABLE
+Authorization: Bearer {{driverToken}}
+
+###
+GET {{baseUrl}}/vehicles?status=IN_MAINTENANCE
+Authorization: Bearer {{managerToken}}
+
+###
+GET {{baseUrl}}/vehicles?status=OUT_OF_SERVICE
+Authorization: Bearer {{managerToken}}
+
+### Get vehicle by id
+GET {{baseUrl}}/vehicles/1
+Authorization: Bearer {{driverToken}}
+
+### Vehicle not found -> 404
+GET {{baseUrl}}/vehicles/999
+Authorization: Bearer {{driverToken}}
+
+### Create a vehicle (FLEET_MANAGER only)
+# @name createVehicle
+POST {{baseUrl}}/vehicles
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "plate": "JKL-321",
+  "brand": "Nissan",
+  "model": "NV350",
+  "year": 2022,
+  "odometer": 12000,
+  "status": "AVAILABLE"
+}
+
+###
+@newVehicleId = {{createVehicle.response.body.$.id}}
+
+### Create a vehicle as DRIVER -> 403
+POST {{baseUrl}}/vehicles
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "plate": "MNO-654",
+  "brand": "Ford",
+  "model": "Transit",
+  "year": 2021,
+  "odometer": 5000
+}
+
+### Duplicate plate -> 409
+POST {{baseUrl}}/vehicles
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "plate": "ABC-123",
+  "brand": "Toyota",
+  "model": "Hiace",
+  "year": 2020,
+  "odometer": 1000
+}
+
+### Invalid body -> 400 with an "errors" map
+POST {{baseUrl}}/vehicles
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "plate": "bad plate",
+  "brand": "",
+  "model": "X",
+  "year": 1900,
+  "odometer": -5
+}
+
+### Update the vehicle (FLEET_MANAGER only)
+PUT {{baseUrl}}/vehicles/{{newVehicleId}}
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "plate": "JKL-321",
+  "brand": "Nissan",
+  "model": "NV350 Urvan",
+  "year": 2022,
+  "odometer": 12500
+}
+
+### Odometer going backwards -> 422
+PUT {{baseUrl}}/vehicles/{{newVehicleId}}
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "plate": "JKL-321",
+  "brand": "Nissan",
+  "model": "NV350 Urvan",
+  "year": 2022,
+  "odometer": 100
+}
+
+### Change status (FLEET_MANAGER only)
+PATCH {{baseUrl}}/vehicles/{{newVehicleId}}/status
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "status": "OUT_OF_SERVICE"
+}
+
+### Same status again -> 422
+PATCH {{baseUrl}}/vehicles/{{newVehicleId}}/status
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "status": "OUT_OF_SERVICE"
+}
+
+### Delete the vehicle (FLEET_MANAGER only)
+DELETE {{baseUrl}}/vehicles/{{newVehicleId}}
+Authorization: Bearer {{managerToken}}
+
+### ---------------------------------------------------------------------
+### 4. TELEMETRY (vehicle-operations)
+### ---------------------------------------------------------------------
+
+### Ingest a reading (DRIVER or FLEET_MANAGER)
+POST {{baseUrl}}/telemetry
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 1,
+  "timestamp": "2023-10-27T12:10:00Z",
+  "latitude": -12.0480,
+  "longitude": -77.0440,
+  "speed": 55,
+  "fuelLevel": 72,
+  "engineTemperature": 91
+}
+
+### Ingest without timestamp (server time is used)
+POST {{baseUrl}}/telemetry
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 3,
+  "latitude": -12.0570,
+  "longitude": -77.0530,
+  "speed": 30,
+  "fuelLevel": 48,
+  "engineTemperature": 87
+}
+
+### Fuel level out of range -> 400
+POST {{baseUrl}}/telemetry
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 1,
+  "latitude": -12.0480,
+  "longitude": -77.0440,
+  "speed": 55,
+  "fuelLevel": 150,
+  "engineTemperature": 91
+}
+
+### Unknown vehicle -> 404
+POST {{baseUrl}}/telemetry
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 999,
+  "latitude": -12.0480,
+  "longitude": -77.0440,
+  "speed": 55,
+  "fuelLevel": 72,
+  "engineTemperature": 91
+}
+
+### Readings of a vehicle, newest first, paginated
+GET {{baseUrl}}/telemetry/vehicle/1?page=0&size=20
+Authorization: Bearer {{driverToken}}
+
+### Smaller pages
+GET {{baseUrl}}/telemetry/vehicle/1?page=0&size=1
+Authorization: Bearer {{managerToken}}
+
+### Latest reading of a vehicle
+GET {{baseUrl}}/telemetry/vehicle/1/latest
+Authorization: Bearer {{driverToken}}
+
+### No telemetry for this vehicle -> 404
+GET {{baseUrl}}/telemetry/vehicle/4/latest
+Authorization: Bearer {{driverToken}}
+
+### ---------------------------------------------------------------------
+### 5. INCIDENTS (incident-management)
+### ---------------------------------------------------------------------
+
+### Report an incident as DRIVER (driverId comes from the JWT)
+# @name createIncident
+POST {{baseUrl}}/incidents
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 3,
+  "description": "Ruido extraño al frenar",
+  "severity": "MEDIUM"
+}
+
+###
+@incidentId = {{createIncident.response.body.$.id}}
+
+### Report an incident as FLEET_MANAGER on behalf of a driver
+POST {{baseUrl}}/incidents
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 1,
+  "driverId": 1,
+  "description": "Espejo lateral roto",
+  "severity": "LOW",
+  "date": "2023-11-02T09:15:00Z"
+}
+
+### List all incidents
+GET {{baseUrl}}/incidents
+Authorization: Bearer {{driverToken}}
+
+### Filter by vehicle
+GET {{baseUrl}}/incidents?vehicleId=2
+Authorization: Bearer {{managerToken}}
+
+### Filter by severity
+GET {{baseUrl}}/incidents?severity=HIGH
+Authorization: Bearer {{managerToken}}
+
+### Filter by vehicle and severity
+GET {{baseUrl}}/incidents?vehicleId=2&severity=HIGH
+Authorization: Bearer {{managerToken}}
+
+### Filter by status (OPEN | IN_MAINTENANCE | RESOLVED)
+GET {{baseUrl}}/incidents?status=OPEN
+Authorization: Bearer {{managerToken}}
+
+### Give maintenance to an incident: link a maintenance order (FLEET_MANAGER only)
+PUT {{baseUrl}}/incidents/1/maintenance-order
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "maintenanceOrderId": 1
+}
+
+### Resolve an incident (FLEET_MANAGER only)
+PATCH {{baseUrl}}/incidents/1/resolve
+Authorization: Bearer {{managerToken}}
+
+### Resolve as DRIVER -> 403
+PATCH {{baseUrl}}/incidents/1/resolve
+Authorization: Bearer {{driverToken}}
+
+### Get incident by id
+GET {{baseUrl}}/incidents/1
+Authorization: Bearer {{driverToken}}
+
+### Delete the incident created above (FLEET_MANAGER only)
+DELETE {{baseUrl}}/incidents/{{incidentId}}
+Authorization: Bearer {{managerToken}}
+
+### Delete as DRIVER -> 403
+DELETE {{baseUrl}}/incidents/1
+Authorization: Bearer {{driverToken}}
+
+### ---------------------------------------------------------------------
+### 6. INSPECTIONS (inspection-management)
+### ---------------------------------------------------------------------
+
+### Register an inspection as DRIVER (inspectorId comes from the JWT)
+# @name createInspection
+POST {{baseUrl}}/inspections
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 1,
+  "items": [
+    { "name": "Frenos", "status": "OK" },
+    { "name": "Luces", "status": "OK" },
+    { "name": "Llantas", "status": "FAIL" }
+  ],
+  "observations": "Llanta delantera derecha con desgaste irregular"
+}
+
+###
+@inspectionId = {{createInspection.response.body.$.id}}
+
+### Register an inspection as FLEET_MANAGER on behalf of an inspector
+POST {{baseUrl}}/inspections
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 3,
+  "inspectorId": 1,
+  "date": "2023-11-03T08:00:00Z",
+  "items": [
+    { "name": "Frenos", "status": "OK" },
+    { "name": "Aceite", "status": "OK" }
+  ],
+  "observations": "Frenos reparados"
+}
+
+### Duplicated item names -> 422
+POST {{baseUrl}}/inspections
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 1,
+  "items": [
+    { "name": "Frenos", "status": "OK" },
+    { "name": "frenos", "status": "FAIL" }
+  ]
+}
+
+### Empty items -> 400
+POST {{baseUrl}}/inspections
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 1,
+  "items": []
+}
+
+### List all inspections
+GET {{baseUrl}}/inspections
+Authorization: Bearer {{driverToken}}
+
+### Filter by vehicle
+GET {{baseUrl}}/inspections?vehicleId=3
+Authorization: Bearer {{managerToken}}
+
+### Get inspection by id
+GET {{baseUrl}}/inspections/{{inspectionId}}
+Authorization: Bearer {{driverToken}}
+
+### ---------------------------------------------------------------------
+### 7. MAINTENANCE ORDERS (maintenance-management)
+### ---------------------------------------------------------------------
+
+### Schedule an order (FLEET_MANAGER only). Vehicle 3 is AVAILABLE.
+# @name scheduleOrder
+POST {{baseUrl}}/maintenance-orders
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 3,
+  "type": "PREVENTIVE",
+  "description": "Cambio de aceite y filtros",
+  "scheduledDate": "2023-11-10T09:00:00Z",
+  "cost": 180.50
+}
+
+###
+@orderId = {{scheduleOrder.response.body.$.id}}
+
+### Schedule as DRIVER -> 403
+POST {{baseUrl}}/maintenance-orders
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "vehicleId": 3,
+  "type": "CORRECTIVE",
+  "description": "No permitido",
+  "scheduledDate": "2023-11-10T09:00:00Z",
+  "cost": 10
+}
+
+### List all orders
+GET {{baseUrl}}/maintenance-orders
+Authorization: Bearer {{driverToken}}
+
+### Filter by status
+GET {{baseUrl}}/maintenance-orders?status=PENDING
+Authorization: Bearer {{managerToken}}
+
+### Get order by id
+GET {{baseUrl}}/maintenance-orders/{{orderId}}
+Authorization: Bearer {{driverToken}}
+
+### Completing a PENDING order directly -> 422 (must be IN_PROGRESS first)
+PATCH {{baseUrl}}/maintenance-orders/{{orderId}}/status
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "status": "COMPLETED"
+}
+
+### Step 1: PENDING -> IN_PROGRESS (the vehicle becomes IN_MAINTENANCE)
+PATCH {{baseUrl}}/maintenance-orders/{{orderId}}/status
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "status": "IN_PROGRESS"
+}
+
+### Check: vehicle 3 is now IN_MAINTENANCE
+GET {{baseUrl}}/vehicles/3
+Authorization: Bearer {{managerToken}}
+
+### Step 2: IN_PROGRESS -> COMPLETED (the vehicle returns to AVAILABLE)
+PATCH {{baseUrl}}/maintenance-orders/{{orderId}}/status
+Authorization: Bearer {{managerToken}}
+Content-Type: {{contentType}}
+
+{
+  "status": "COMPLETED"
+}
+
+### Check: vehicle 3 is AVAILABLE again
+GET {{baseUrl}}/vehicles/3
+Authorization: Bearer {{managerToken}}
+
+### Change status as DRIVER -> 403
+PATCH {{baseUrl}}/maintenance-orders/{{orderId}}/status
+Authorization: Bearer {{driverToken}}
+Content-Type: {{contentType}}
+
+{
+  "status": "IN_PROGRESS"
+}
+
+### ---------------------------------------------------------------------
+### 8. SECURITY CHECKS
+### ---------------------------------------------------------------------
+
+### No token -> 401
+GET {{baseUrl}}/vehicles
+
+### Invalid token -> 401
+GET {{baseUrl}}/vehicles
+Authorization: Bearer not-a-valid-token
